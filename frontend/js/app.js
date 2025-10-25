@@ -1547,27 +1547,433 @@ function startHealthCheck() {
 }
 
 // App initialization
+// ===== ENHANCED AUTH UI FUNCTIONS =====
+
+// Toggle password visibility
+function togglePasswordVisibility(inputId) {
+    const input = document.getElementById(inputId);
+    const button = input.parentElement.querySelector('.password-toggle');
+    const icon = button.querySelector('i');
+
+    if (input.type === 'password') {
+        input.type = 'text';
+        icon.classList.remove('fa-eye');
+        icon.classList.add('fa-eye-slash');
+    } else {
+        input.type = 'password';
+        icon.classList.remove('fa-eye-slash');
+        icon.classList.add('fa-eye');
+    }
+}
+
+// Check password strength
+function checkPasswordStrength() {
+    const password = document.getElementById('signupPassword').value;
+    const strengthIndicator = document.getElementById('passwordStrength');
+
+    if (!password) {
+        strengthIndicator.classList.remove('visible', 'weak', 'fair', 'good', 'strong');
+        return;
+    }
+
+    strengthIndicator.classList.add('visible');
+
+    // Calculate strength
+    let strength = 0;
+
+    // Length check
+    if (password.length >= 8) strength++;
+    if (password.length >= 12) strength++;
+
+    // Character variety checks
+    if (/[a-z]/.test(password) && /[A-Z]/.test(password)) strength++;
+    if (/\d/.test(password)) strength++;
+    if (/[^a-zA-Z\d]/.test(password)) strength++;
+
+    // Remove all strength classes
+    strengthIndicator.classList.remove('weak', 'fair', 'good', 'strong');
+
+    // Add appropriate class
+    if (strength <= 2) {
+        strengthIndicator.classList.add('weak');
+    } else if (strength === 3) {
+        strengthIndicator.classList.add('fair');
+    } else if (strength === 4) {
+        strengthIndicator.classList.add('good');
+    } else {
+        strengthIndicator.classList.add('strong');
+    }
+}
+
+// Show forgot password form
+function showForgotPassword() {
+    document.getElementById('loginForm').style.display = 'none';
+    document.getElementById('signupForm').style.display = 'none';
+    document.getElementById('forgotPasswordForm').style.display = 'block';
+}
+
+// Handle forgot password
+async function handleForgotPassword(event) {
+    event.preventDefault();
+
+    const email = document.getElementById('forgotEmail').value.trim().toLowerCase();
+    const feedback = document.getElementById('forgotEmailFeedback');
+
+    // For now, show a message since we don't have email sending set up on the backend
+    feedback.innerHTML = '<i class="fas fa-info-circle"></i> Password reset instructions would be sent to your email. Please contact support for assistance.';
+    feedback.classList.remove('error');
+    feedback.classList.add('success');
+
+    showToast('Password reset feature coming soon! Please contact support.', 'info');
+
+    // In a real implementation, you would call the backend:
+    /*
+    try {
+        const response = await fetch(`${API_URL}/auth/forgot-password`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email })
+        });
+
+        const data = await response.json();
+
+        if (response.ok) {
+            feedback.innerHTML = '<i class="fas fa-check-circle"></i> ' + data.message;
+            feedback.classList.remove('error');
+            feedback.classList.add('success');
+            showToast('Password reset instructions sent!', 'success');
+        } else {
+            feedback.innerHTML = '<i class="fas fa-exclamation-circle"></i> ' + data.error;
+            feedback.classList.remove('success');
+            feedback.classList.add('error');
+        }
+    } catch (error) {
+        feedback.innerHTML = '<i class="fas fa-exclamation-circle"></i> Network error occurred';
+        feedback.classList.remove('success');
+        feedback.classList.add('error');
+    }
+    */
+}
+
+// Enhanced handleLogin with remember me
+async function handleLoginEnhanced(event) {
+    event.preventDefault();
+
+    const email = document.getElementById('loginEmail').value.trim().toLowerCase();
+    const password = document.getElementById('loginPassword').value;
+    const rememberMe = document.getElementById('rememberMe').checked;
+
+    // Store email if remember me is checked
+    if (rememberMe) {
+        localStorage.setItem('tagtracker-remembered-email', email);
+    } else {
+        localStorage.removeItem('tagtracker-remembered-email');
+    }
+
+    const result = await authManager.login(email, password);
+
+    if (!result.success) {
+        const feedback = document.getElementById('loginPasswordFeedback');
+        feedback.innerHTML = '<i class="fas fa-exclamation-circle"></i> ' + result.error;
+        feedback.classList.add('error');
+        showToast(result.error, 'error');
+    }
+}
+
+// Load remembered email on page load
+function loadRememberedEmail() {
+    const rememberedEmail = localStorage.getItem('tagtracker-remembered-email');
+    if (rememberedEmail) {
+        document.getElementById('loginEmail').value = rememberedEmail;
+        document.getElementById('rememberMe').checked = true;
+    }
+}
+
+// ===== EXPORT FUNCTIONALITY =====
+
+// Export products to CSV or JSON
+async function exportProducts(format) {
+    try {
+        const products = await dataManager.fetchProducts();
+
+        if (!products || products.length === 0) {
+            showToast('No products to export', 'error');
+            return;
+        }
+
+        if (format === 'csv') {
+            exportToCSV(products);
+        } else if (format === 'json') {
+            exportToJSON(products);
+        }
+
+        showToast(`Exported ${products.length} products as ${format.toUpperCase()}`, 'success');
+    } catch (error) {
+        console.error('Export error:', error);
+        showToast('Failed to export products', 'error');
+    }
+}
+
+// Export to CSV
+function exportToCSV(products) {
+    const headers = ['Title', 'Platform', 'Current Price', 'Target Price', 'URL', 'Last Checked', 'Created At'];
+    const rows = products.map(p => [
+        p.title || 'N/A',
+        p.platform || 'N/A',
+        p.last_price ? `$${p.last_price.toFixed(2)}` : 'N/A',
+        p.target_price ? `$${p.target_price.toFixed(2)}` : 'N/A',
+        p.url || 'N/A',
+        p.last_checked || 'Never',
+        p.created_at || 'N/A'
+    ]);
+
+    let csvContent = headers.join(',') + '\n';
+    rows.forEach(row => {
+        const escapedRow = row.map(field => {
+            const stringField = String(field);
+            // Escape quotes and wrap in quotes if contains comma or quote
+            if (stringField.includes(',') || stringField.includes('"') || stringField.includes('\n')) {
+                return '"' + stringField.replace(/"/g, '""') + '"';
+            }
+            return stringField;
+        });
+        csvContent += escapedRow.join(',') + '\n';
+    });
+
+    downloadFile(csvContent, 'tagtracker-products.csv', 'text/csv');
+}
+
+// Export to JSON
+function exportToJSON(products) {
+    const jsonData = {
+        exported_at: new Date().toISOString(),
+        total_products: products.length,
+        products: products.map(p => ({
+            title: p.title,
+            platform: p.platform,
+            current_price: p.last_price,
+            target_price: p.target_price,
+            url: p.url,
+            last_checked: p.last_checked,
+            created_at: p.created_at
+        }))
+    };
+
+    const jsonString = JSON.stringify(jsonData, null, 2);
+    downloadFile(jsonString, 'tagtracker-products.json', 'application/json');
+}
+
+// Download file helper
+function downloadFile(content, filename, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+}
+
+// ===== NOTIFICATIONS SYSTEM =====
+
+// Notification storage
+let notifications = [];
+
+// Load notifications from localStorage
+function loadNotifications() {
+    const stored = localStorage.getItem('tagtracker-notifications');
+    if (stored) {
+        notifications = JSON.parse(stored);
+    }
+    updateNotificationBadge();
+    renderNotifications();
+}
+
+// Save notifications to localStorage
+function saveNotifications() {
+    localStorage.setItem('tagtracker-notifications', JSON.stringify(notifications));
+    updateNotificationBadge();
+}
+
+// Add a notification
+function addNotification(type, title, message, metadata = {}) {
+    const notification = {
+        id: Date.now() + Math.random(),
+        type: type, // 'price-drop' or 'stock-alert'
+        title: title,
+        message: message,
+        metadata: metadata,
+        timestamp: new Date().toISOString(),
+        read: false
+    };
+
+    notifications.unshift(notification);
+
+    // Keep only last 50 notifications
+    if (notifications.length > 50) {
+        notifications = notifications.slice(0, 50);
+    }
+
+    saveNotifications();
+    renderNotifications();
+}
+
+// Update notification badge
+function updateNotificationBadge() {
+    const badge = document.getElementById('notificationBadge');
+    const unreadCount = notifications.filter(n => !n.read).length;
+
+    if (unreadCount > 0) {
+        badge.textContent = unreadCount > 99 ? '99+' : unreadCount;
+        badge.style.display = 'block';
+    } else {
+        badge.style.display = 'none';
+    }
+}
+
+// Render notifications
+function renderNotifications(filter = 'all') {
+    const container = document.getElementById('notificationsList');
+    const emptyState = document.getElementById('notificationsEmptyState');
+
+    let filtered = notifications;
+    if (filter !== 'all') {
+        filtered = notifications.filter(n => n.type === filter);
+    }
+
+    if (filtered.length === 0) {
+        container.style.display = 'none';
+        emptyState.style.display = 'block';
+        return;
+    }
+
+    container.style.display = 'flex';
+    emptyState.style.display = 'none';
+
+    container.innerHTML = filtered.map(n => {
+        const timeAgo = getTimeAgo(new Date(n.timestamp));
+        const icon = n.type === 'price-drop' ? 'fa-arrow-down' : 'fa-chart-line';
+
+        return `
+            <div class="notification-item ${n.type} ${n.read ? '' : 'unread'}" onclick="markNotificationRead('${n.id}')">
+                <div class="notification-header">
+                    <div style="display: flex; align-items: center;">
+                        <div class="notification-icon">
+                            <i class="fas ${icon}"></i>
+                        </div>
+                        <div class="notification-content">
+                            <div class="notification-title">${n.title}</div>
+                            <div class="notification-message">${n.message}</div>
+                            <div class="notification-meta">
+                                <span class="notification-time">
+                                    <i class="fas fa-clock"></i>
+                                    ${timeAgo}
+                                </span>
+                                ${n.metadata.price ? `
+                                    <span class="notification-price">
+                                        <i class="fas fa-tag"></i>
+                                        $${n.metadata.price}
+                                    </span>
+                                ` : ''}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+// Filter notifications
+function filterNotifications(filter) {
+    // Update filter buttons
+    document.querySelectorAll('.filter-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.filter === filter);
+    });
+
+    renderNotifications(filter);
+}
+
+// Mark notification as read
+function markNotificationRead(notificationId) {
+    const notification = notifications.find(n => n.id == notificationId);
+    if (notification && !notification.read) {
+        notification.read = true;
+        saveNotifications();
+        renderNotifications();
+    }
+}
+
+// Mark all notifications as read
+function markAllNotificationsRead() {
+    notifications.forEach(n => n.read = true);
+    saveNotifications();
+    renderNotifications();
+    showToast('All notifications marked as read', 'success');
+}
+
+// Clear all notifications
+function clearNotifications() {
+    if (confirm('Are you sure you want to clear all notifications?')) {
+        notifications = [];
+        saveNotifications();
+        renderNotifications();
+        showToast('All notifications cleared', 'success');
+    }
+}
+
+// Get relative time
+function getTimeAgo(date) {
+    const seconds = Math.floor((new Date() - date) / 1000);
+
+    const intervals = {
+        year: 31536000,
+        month: 2592000,
+        week: 604800,
+        day: 86400,
+        hour: 3600,
+        minute: 60
+    };
+
+    for (const [unit, secondsInUnit] of Object.entries(intervals)) {
+        const interval = Math.floor(seconds / secondsInUnit);
+        if (interval >= 1) {
+            return interval === 1 ? `1 ${unit} ago` : `${interval} ${unit}s ago`;
+        }
+    }
+
+    return 'Just now';
+}
+
 async function initializeApp() {
     console.log('🚀 Initializing TagTracker App...');
-    
+
     try {
         // Initialize theme
         themeManager.init();
-        
+
+        // Load remembered email
+        loadRememberedEmail();
+
+        // Load notifications
+        loadNotifications();
+
         // Set up event listeners
         setupEventListeners();
         setupKeyboardShortcuts();
         setupVisibilityHandling();
         setupErrorHandling();
-        
+
         // Check authentication
         await authManager.checkSession();
-        
+
         // Start health monitoring
         startHealthCheck();
-        
-        console.log('✅ TagTracker initialized successfully');
-        
+
+        console.log('✅ TagTracker v3.0 initialized successfully');
+
     } catch (error) {
         console.error('❌ App initialization failed:', error);
         showToast('Failed to initialize app. Please refresh the page.', 'error');
@@ -1588,4 +1994,4 @@ if ('serviceWorker' in navigator) {
     });
 }
 
-console.log('📱 TagTracker App Script Loaded Successfully - REAL SAVINGS EDITION!');
+console.log('📱 TagTracker v3.0 - Enhanced Edition - Script Loaded Successfully!');
